@@ -30,6 +30,7 @@ class MermaidAscii
     const S_DOTTED = 4;
 
     private $opt;
+    private $seq;
 
     // parse
     private $dir;
@@ -87,6 +88,7 @@ class MermaidAscii
             'ascii'      => false,          // true = solo caratteri ASCII 7 bit
             'gap'        => null,           // distanza tra nodi dello stesso livello (null = auto)
             'class'      => 'mermaid-ascii',
+            'maxWidth'   => null,           // colonne massime: se superate si riprova con spaziatura minima
             'showSource' => false,          // aggiunge <details> con il sorgente Mermaid
         ), (array) $options);
     }
@@ -98,11 +100,112 @@ class MermaidAscii
     /** Testo puro, oppure null se il sorgente non è un flowchart supportato. */
     public function render($source)
     {
-        if (!$this->parse((string) $source) || !$this->V) {
+        $source = (string) $source;
+        $this->seq = null;
+        $kind = $this->kind($source);
+        if ($kind === 'sequence') {
+            if (!class_exists('MermaidAsciiSequence')) {
+                require_once dirname(__FILE__) . '/MermaidAsciiSequence.php';
+            }
+            $this->seq = new MermaidAsciiSequence($this->opt['ascii']);
+            $out = $this->seq->render($source);
+            if ($out === null) {
+                $this->seq = null;
+            }
+            return $out;
+        }
+        if ($kind === 'state') {
+            $source = $this->stateToFlow($source);
+        }
+        $gap = $this->opt['gap'];
+        $out = $this->renderFlow($source);
+        $max = (int) $this->opt['maxWidth'];
+        if ($out !== null && $max > 0 && $this->maxLine($out) > $max && $gap !== 1) {
+            $this->opt['gap'] = 1;
+            $alt = $this->renderFlow($source);
+            $this->opt['gap'] = $gap;
+            if ($alt !== null) {
+                $out = $alt;
+            }
+        }
+        return $out;
+    }
+
+    private function renderFlow($source)
+    {
+        if (!$this->parse($source) || !$this->V) {
             return null;
         }
         $this->layout();
         return $this->draw();
+    }
+
+    private function maxLine($t)
+    {
+        $m = 0;
+        foreach (explode("\n", $t) as $l) {
+            $m = max($m, self::w($l));
+        }
+        return $m;
+    }
+
+    private function kind($src)
+    {
+        $front = false;
+        foreach (preg_split('/\r\n|\r|\n/', $src) as $raw) {
+            $l = trim($raw);
+            if ($l === '---') {
+                $front = !$front;
+                continue;
+            }
+            if ($front || $l === '' || strpos($l, '%%') === 0) {
+                continue;
+            }
+            if (preg_match('/^sequenceDiagram\b/i', $l)) {
+                return 'sequence';
+            }
+            if (preg_match('/^stateDiagram(-v2)?\b/i', $l)) {
+                return 'state';
+            }
+            return 'flow';
+        }
+        return 'flow';
+    }
+
+    /** stateDiagram(-v2) → flowchart equivalente ([*] = inizio/fine, "A --> B : testo"). */
+    private function stateToFlow($src)
+    {
+        $a = $this->opt['ascii'];
+        $dir = 'TD';
+        $out = array();
+        $n = 0;
+        $names = array();
+        foreach (preg_split('/\r\n|\r|\n/', $src) as $raw) {
+            $l = trim($raw);
+            if ($l === '' || strpos($l, '%%') === 0 || $l === '---' || preg_match('/^stateDiagram/i', $l)) {
+                continue;
+            }
+            if (preg_match('/^direction\s+(LR|RL|TB|TD|BT)/i', $l, $m)) {
+                $dir = strtoupper($m[1]);
+                continue;
+            }
+            if (preg_match('/^state\s+"([^"]*)"\s+as\s+(\w+)/i', $l, $m)) {
+                $names[$m[2]] = $m[1];
+                continue;
+            }
+            if (preg_match('/^(\[\*\]|[\p{L}\p{N}_]+)\s*-->\s*(\[\*\]|[\p{L}\p{N}_]+)\s*(?::\s*(.*))?$/u', $l, $m)) {
+                $from = $m[1] === '[*]' ? 'S__start((' . ($a ? '*' : '●') . '))' : $this->stateNode($m[1], $names);
+                $to = $m[2] === '[*]' ? 'S__end((' . ($a ? 'o' : '◉') . '))' : $this->stateNode($m[2], $names);
+                $lab = isset($m[3]) && trim($m[3]) !== '' ? '|' . trim($m[3]) . '|' : '';
+                $out[] = $from . ' -->' . $lab . ' ' . $to;
+            }
+        }
+        return 'flowchart ' . $dir . "\n" . implode("\n", $out);
+    }
+
+    private function stateNode($id, $names)
+    {
+        return $id . '(' . (isset($names[$id]) ? $names[$id] : $id) . ')';
     }
 
     /** <pre> pronto da inserire nella pagina, oppure null. */
@@ -129,6 +232,9 @@ class MermaidAscii
     /** Descrizione testuale degli archi (per aria-label / lettori di schermo). */
     public function summary()
     {
+        if ($this->seq) {
+            return $this->seq->summary();
+        }
         $p = array();
         foreach ($this->E as $e) {
             $s = $this->V[$e['from']]['lines'][0] . ' → ' . $this->V[$e['to']]['lines'][0];
