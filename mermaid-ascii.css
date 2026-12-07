@@ -1,0 +1,25 @@
+/* Diagrammi Mermaid resi come testo (MermaidAscii) e blocchi "da terminale" */
+pre.mermaid-ascii,
+pre.md-terminal {
+  font-family: "DejaVu Sans Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  tab-size: 4;
+  background: #0d1117;
+  color: #c9d1d9;
+  padding: 1em 1.25em;
+  border-radius: 6px;
+  overflow-x: auto;
+  white-space: pre;
+}
+/* interlinea 1: le linee verticali │ si toccano tra una riga e l'altra */
+pre.mermaid-ascii { line-height: 1; font-size: 14px; }
+pre.md-terminal   { line-height: 1.35; }
+pre.md-terminal code { background: none; color: inherit; font: inherit; }
+
+@media (prefers-color-scheme: light) {
+  pre.mermaid-ascii, pre.md-terminal { background: #f6f8fa; color: #1f2328; }
+}
+@media print {
+  pre.mermaid-ascii, pre.md-terminal { background: none; color: #000; border: 1px solid #999; }
+}
